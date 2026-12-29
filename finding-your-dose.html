@@ -116,7 +116,7 @@
     <p class="finish-lede">Modern cancer dosing aims for the sweet spot where a drug controls
       the tumor while keeping day-to-day life livable. Adjusting a dose down is not giving up
       — it helps people stay on effective treatment safely.</p>
-    <p class="finish-meta">&#10003; All 4 labs explored · Progress saved locally</p>
+    <p class="finish-meta" id="finish-meta">&#10003; Progress saved locally</p>
     <div class="finish-actions">
       <a class="btn" href="index.html">Back to all labs
         <svg viewBox="0 0 12 12" fill="none" aria-hidden="true">
@@ -255,7 +255,7 @@ const SCENES = [
       "Every question about fatigue, nausea, or rash helps your team personalize your plan.",
     ],
     note: "Illustrative educational curves. Your oncology team sets real doses using clinical trial data and your labs.",
-    toast: "Optimal window found — all 4 OncoInteractive labs complete!",
+    toast: "Optimal window found!",
     citations: [CITES.optimus, CITES.shah],
   },
 ];
@@ -345,18 +345,32 @@ function finishStep() {
   syncStepState();
   showCue();
 }
+let _releaseTrap = null;
 function celebrate() {
   if (labDone) return;
   labDone = true;
-  if (window.OncoLab) window.OncoLab.markLabDone(LAB_ID, SCENES.length);
-  for (let i = 0; i < SCENES.length; i++) doneSteps.add(i);
+  const metaEl = $("#finish-meta");
+  const allIds = ["receptor-docking", "gene-changes", "why-cancer-comes-back", "finding-your-dose"];
+  const labsDone = window.OncoLab ? window.OncoLab.countCompleted(allIds) : 1;
+  if (metaEl) {
+    metaEl.textContent = labsDone >= allIds.length
+      ? `✓ All ${allIds.length} labs explored · ${doneSteps.size} of ${SCENES.length} steps completed`
+      : `✓ ${doneSteps.size} of ${SCENES.length} steps completed · ${labsDone} of ${allIds.length} labs complete`;
+  }
   syncStepState();
   finishEl.hidden = false;
   requestAnimationFrame(() => finishEl.classList.add("on"));
-  if (!RED && window.OncoLab) window.OncoLab.confettiBurst($("#confetti"), 3400);
+  if (window.OncoLab && window.OncoLab.trapDialogFocus) {
+    _releaseTrap = window.OncoLab.trapDialogFocus(finishEl, actBtn);
+  }
+  if (!RED && window.OncoLab) window.OncoLab.confettiBurst($("#confetti"), 3200);
   setTimeout(() => { const b = finishEl.querySelector(".finish-actions .btn"); if (b) b.focus(); }, 160);
 }
-function closeFinish() { finishEl.classList.remove("on"); finishEl.hidden = true; }
+function closeFinish() {
+  if (_releaseTrap) { _releaseTrap(); _releaseTrap = null; }
+  finishEl.classList.remove("on");
+  finishEl.hidden = true;
+}
 
 // Shared SVG chart coordinates
 const X0 = 96, X1 = 918, Y0 = 382, Y1 = 78;
@@ -451,9 +465,9 @@ function updateDose(d) {
   toxPill.textContent = `Side effects ${tox}%`;
 
   let zone = "Optimal window", zTone = "ok", feel = "Strong control, livable day-to-day";
-  if (d < 50) { zone = "Under-dosed"; zTone = "warn"; feel = "Mild side effects, weak tumor control"; }
+  if (d < 65) { zone = "Under-dosed"; zTone = "warn"; feel = "Mild side effects, weak tumor control"; }
   else if (d >= 125) { zone = "Over-toxic (MTD zone)"; zTone = "bad"; feel = "Minimal extra benefit, heavy side effects"; }
-  else if (d >= 100) { zone = "Upper margin"; zTone = "warn"; feel = "Side effects climbing faster than benefit"; }
+  else if (d > 100) { zone = "Upper margin"; zTone = "warn"; feel = "Side effects climbing faster than benefit"; }
 
   zoneBanner.textContent = `${d} mg · ${zone} — ${feel}`;
   patchRow(0, `${eff}%`, eff >= 75 ? "ok" : "warn");

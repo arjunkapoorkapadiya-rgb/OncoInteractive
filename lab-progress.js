@@ -192,17 +192,18 @@
     })(performance.now());
   }
 
+  var INTERACTIVE_SELECTOR = 'button, a, summary, input, textarea, select, [role="button"], [role="slider"], [role="tab"]';
+
   function bindShortcuts(handlers) {
     document.addEventListener("keydown", function (e) {
-      var tag = (e.target && e.target.tagName ? e.target.tagName : "").toLowerCase();
-      if (tag === "input" || tag === "textarea" || tag === "select") return;
-      if (e.target && e.target.closest && e.target.closest('[role="slider"]')) {
-        if (e.key === "ArrowLeft" || e.key === "ArrowRight") return;
-      }
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       if (e.key === "Escape" && handlers.onEscape) {
         handlers.onEscape();
-      } else if (e.key === "ArrowRight" && handlers.onNext) {
+        return;
+      }
+      var target = e.target;
+      if (target && target.closest && target.closest(INTERACTIVE_SELECTOR)) return;
+      if (e.key === "ArrowRight" && handlers.onNext) {
         handlers.onNext();
       } else if (e.key === "ArrowLeft" && handlers.onPrev) {
         handlers.onPrev();
@@ -210,11 +211,60 @@
         handlers.onMore();
       } else if ((e.key === "r" || e.key === "R") && handlers.onReset) {
         handlers.onReset();
-      } else if (e.key === " " && tag !== "button" && tag !== "a" && handlers.onAct) {
+      } else if (e.key === " " && handlers.onAct) {
         e.preventDefault();
         handlers.onAct();
       }
     });
+  }
+
+  var _activeTrapCleanup = null;
+  function trapDialogFocus(overlayEl, restoreFocusEl) {
+    if (_activeTrapCleanup) {
+      _activeTrapCleanup();
+      _activeTrapCleanup = null;
+    }
+    if (!overlayEl) return function () {};
+    var prevFocus = restoreFocusEl || document.activeElement;
+    var bgNodes = [];
+    Array.prototype.forEach.call(document.body.children, function (child) {
+      if (child !== overlayEl && child.tagName !== "SCRIPT") {
+        bgNodes.push({ el: child, inert: Boolean(child.inert), ariaHidden: child.getAttribute("aria-hidden") });
+        child.inert = true;
+        child.setAttribute("aria-hidden", "true");
+      }
+    });
+    function onKeydown(e) {
+      if (e.key !== "Tab") return;
+      var focusable = Array.prototype.slice.call(
+        overlayEl.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])')
+      ).filter(function (el) { return el.offsetParent !== null; });
+      if (!focusable.length) return;
+      var first = focusable[0];
+      var last = focusable[focusable.length - 1];
+      if (e.shiftKey && document.activeElement === first) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && document.activeElement === last) {
+        e.preventDefault();
+        first.focus();
+      }
+    }
+    document.addEventListener("keydown", onKeydown);
+    var cleanup = function () {
+      document.removeEventListener("keydown", onKeydown);
+      bgNodes.forEach(function (item) {
+        item.el.inert = item.inert;
+        if (item.ariaHidden === null) item.el.removeAttribute("aria-hidden");
+        else item.el.setAttribute("aria-hidden", item.ariaHidden);
+      });
+      if (prevFocus && typeof prevFocus.focus === "function") {
+        try { prevFocus.focus(); } catch (_) {}
+      }
+      if (_activeTrapCleanup === cleanup) _activeTrapCleanup = null;
+    };
+    _activeTrapCleanup = cleanup;
+    return cleanup;
   }
 
   window.OncoLab = {
@@ -227,5 +277,6 @@
     showToast: showToast,
     confettiBurst: confettiBurst,
     bindShortcuts: bindShortcuts,
+    trapDialogFocus: trapDialogFocus,
   };
 })();

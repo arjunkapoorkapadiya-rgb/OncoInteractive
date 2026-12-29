@@ -108,7 +108,7 @@
     <p class="finish-lede">A drug that fits, one letter of DNA that changes its target, and the
       blood test that shows the response fading. That is the loop many targeted treatments
       run into.</p>
-    <p class="finish-meta">&#10003; Progress saved · 5 of 5 steps explored</p>
+    <p class="finish-meta" id="finish-meta">&#10003; Progress saved locally</p>
     <div class="finish-actions">
       <a class="btn" href="gene-changes.html">Next lab: Gene changes
         <svg viewBox="0 0 12 12" fill="none" aria-hidden="true">
@@ -243,7 +243,7 @@ const SCENES=[
     toastTone:"bad",
     citations:[
       {title:"AZD9291 in EGFR inhibitor-resistant non-small-cell lung cancer", meta:"Jänne PA, et al. N Engl J Med. 2015;372(18):1689-1699 · PMID 25923549", url:"https://pubmed.ncbi.nlm.nih.gov/25923549/", linkLabel:"View on PubMed ↗"},
-      {title:"Osimertinib or platinum-pemetrexed in EGFR T790M-positive lung cancer (AURA3)", meta:"Mok TS, et al. N Engl J Med. 2017;376(7):629-640 · PMID 28199328", url:"https://pubmed.ncbi.nlm.nih.gov/28199328/", linkLabel:"View on PubMed ↗"}
+      {title:"Osimertinib or platinum-pemetrexed in EGFR T790M-positive lung cancer (AURA3)", meta:"Mok TS, et al. N Engl J Med. 2017;376(7):629-640 · PMID 27959700", url:"https://pubmed.ncbi.nlm.nih.gov/27959700/", linkLabel:"View on PubMed ↗"}
     ]
   },
   {
@@ -267,7 +267,7 @@ const SCENES=[
     note:"Schematic curve. Real results vary by cancer type and test.",
     toast:"Timeline complete — blood test trend revealed.",
     citations:[
-      {title:"Phylogenetic ctDNA analysis depicts early-stage lung cancer evolution (TRACERx)", meta:"Abbosh C, et al. Nature. 2017 · PMID 28445469", url:"https://pubmed.ncbi.nlm.nih.gov/28445469/", linkLabel:"View on PubMed ↗"},
+      {title:"Phylogenetic ctDNA analysis depicts early-stage lung cancer evolution (TRACERx)", meta:"Abbosh C, et al. Nature. 2017;545(7655):446-451 · PMID 28445469", url:"https://pubmed.ncbi.nlm.nih.gov/28445469/", linkLabel:"View on PubMed ↗"},
       {title:"Circulating tumor DNA analysis detects minimal residual disease and predicts recurrence in stage II colon cancer", meta:"Tie J, et al. Sci Transl Med. 2016;8(346):346ra92 · PMID 27384348", url:"https://pubmed.ncbi.nlm.nih.gov/27384348/", linkLabel:"View on PubMed ↗"}
     ]
   }
@@ -275,6 +275,9 @@ const SCENES=[
 
 /* ── chrome ──────────────────────────────────────── */
 const LAB_ID="receptor-docking";
+let _stepToken=0, _stepTimers=[], _releaseTrap=null;
+function _clearStepTimers(){ while(_stepTimers.length) clearTimeout(_stepTimers.pop()); }
+function _sTimer(fn, ms){ const tok=_stepToken; const id=_sTimer(()=>{ if(tok!==_stepToken) return; fn(); }, ms); _stepTimers.push(id); return id; }
 const stage=$("#stage"), actBtn=$("#action"), actLabel=$("#actionLabel");
 const prevBtn=$("#prevStep"), nextBtn=$("#nextStep");
 let cur=-1, primaryAction=null, rowEls=[];
@@ -423,15 +426,19 @@ function confettiBurst(dur){
 function celebrate(){
   if(labDone) return;
   labDone=true;
-  if(window.OncoLab) window.OncoLab.markLabDone(LAB_ID, SCENES.length);
-  for(let i=0;i<SCENES.length;i++) doneSteps.add(i);
+  const metaEl=$("#finish-meta");
+  if(metaEl) metaEl.textContent=`✓ Progress saved · ${doneSteps.size} of ${SCENES.length} steps explored`;
   syncStepState();
   finishEl.hidden=false;
   requestAnimationFrame(()=>finishEl.classList.add("on"));
+  if(window.OncoLab && window.OncoLab.trapDialogFocus){
+    _releaseTrap=window.OncoLab.trapDialogFocus(finishEl, actBtn);
+  }
   if(!RED) confettiBurst(3400);
-  setTimeout(()=>{ const b=finishEl.querySelector(".finish-actions .btn"); if(b) b.focus(); },160);
+  _sTimer(()=>{ const b=finishEl.querySelector(".finish-actions .btn"); if(b) b.focus(); },160);
 }
 function closeFinish(){
+  if(_releaseTrap){ _releaseTrap(); _releaseTrap=null; }
   finishEl.classList.remove("on");
   finishEl.hidden=true;
 }
@@ -776,8 +783,8 @@ function addDrug(s,mutated){
     };
 
     if(RED){
-      if(mutated){ grp.setAttribute("transform","translate(900 486)"); setTimeout(bounceOff,60); }
-      else { grp.setAttribute("transform","translate(604 306)"); setTimeout(settleBound,60); }
+      if(mutated){ grp.setAttribute("transform","translate(900 486)"); _sTimer(bounceOff,60); }
+      else { grp.setAttribute("transform","translate(604 306)"); _sTimer(settleBound,60); }
       return;
     }
 
@@ -847,7 +854,7 @@ function addResidue(s){
     const tint=mk("path",{d:P_MUT,fill:C.alarm,opacity:"0"});
     tint.appendChild(mk("animate",{attributeName:"opacity",from:"0",to:".08",dur:"0.5s",fill:"freeze"}));
     pk.parentNode.insertBefore(tint,pk.nextSibling);
-    setTimeout(()=>{
+    _sTimer(()=>{
       s.appendChild(mk("circle",{cx:618,cy:316,r:6,fill:"none",stroke:C.alarm,"stroke-width":1.4}));
       s.appendChild(mk("circle",{cx:618,cy:316,r:2.4,fill:C.alarm}));
       const lbl=[...s.querySelectorAll("text.ann")].find(n=>n.textContent==="the groove");
@@ -1112,7 +1119,7 @@ function dna(){
       art.setAttribute("opacity",Math.max(0,(k-.4)/.6).toFixed(2));
       handle.setAttribute("opacity",(1-k).toFixed(2));
       helix.setAttribute("opacity",(1-.76*k).toFixed(2));
-    },()=>setTimeout(swap,140));
+    },()=>_sTimer(swap,140));
   };
 
   lens.addEventListener("click",run);
@@ -1131,6 +1138,8 @@ function replay(el){
 }
 
 function go(i){
+  _stepToken++;
+  _clearStepTimers();
   const n=SCENES.length;
   cur=Math.max(0,Math.min(n-1,i));
   const S=SCENES[cur];

@@ -110,7 +110,7 @@
     <p class="finish-lede">When cancer returns after working treatment, it is usually because a
       few diverse cells were already able to slip past the drug — natural selection at the
       cellular level, and the exact reason care teams test and adjust treatment.</p>
-    <p class="finish-meta">&#10003; Progress saved · 4 of 4 steps explored</p>
+    <p class="finish-meta" id="finish-meta">&#10003; Progress saved locally</p>
     <div class="finish-actions">
       <a class="btn" href="finding-your-dose.html">Next lab: Finding your dose
         <svg viewBox="0 0 12 12" fill="none" aria-hidden="true">
@@ -172,8 +172,8 @@ const CITES = {
   },
   mok: {
     title: "Osimertinib or platinum-pemetrexed in EGFR T790M-positive lung cancer (AURA3)",
-    meta: "Mok TS, et al. N Engl J Med. 2017;376(7):629-640 · PMID 28199328",
-    url: "https://pubmed.ncbi.nlm.nih.gov/28199328/",
+    meta: "Mok TS, et al. N Engl J Med. 2017;376(7):629-640 · PMID 27959700",
+    url: "https://pubmed.ncbi.nlm.nih.gov/27959700/",
     linkLabel: "View on PubMed \u2197",
   },
 };
@@ -363,7 +363,23 @@ function renderLegend(items) {
   $("#legend").innerHTML = items.map(([c, t]) => `<span class="lg"><i style="background:${c}"></i>${t}</span>`).join("");
 }
 
-function finishStep() {
+let _stepToken = 0;
+let _stepTimers = [];
+let _releaseTrap = null;
+function _clearStepTimers() {
+  while (_stepTimers.length) clearTimeout(_stepTimers.pop());
+}
+function _stepTimeout(fn, ms) {
+  const tok = _stepToken;
+  const id = setTimeout(() => {
+    if (tok !== _stepToken) return;
+    fn();
+  }, ms);
+  _stepTimers.push(id);
+  return id;
+}
+function finishStep(expectedToken) {
+  if (typeof expectedToken === "number" && expectedToken !== _stepToken) return;
   primaryAction = null;
   actBtn.disabled = true;
   actLabel.textContent = SCENES[cur].done;
@@ -379,15 +395,22 @@ function finishStep() {
 function celebrate() {
   if (labDone) return;
   labDone = true;
-  if (window.OncoLab) window.OncoLab.markLabDone(LAB_ID, SCENES.length);
-  for (let i = 0; i < SCENES.length; i++) doneSteps.add(i);
+  const metaEl = $("#finish-meta");
+  if (metaEl) metaEl.textContent = `✓ Progress saved · ${doneSteps.size} of ${SCENES.length} steps explored`;
   syncStepState();
   finishEl.hidden = false;
   requestAnimationFrame(() => finishEl.classList.add("on"));
+  if (window.OncoLab && window.OncoLab.trapDialogFocus) {
+    _releaseTrap = window.OncoLab.trapDialogFocus(finishEl, actBtn);
+  }
   if (!RED && window.OncoLab) window.OncoLab.confettiBurst($("#confetti"), 3200);
-  setTimeout(() => { const b = finishEl.querySelector(".finish-actions .btn"); if (b) b.focus(); }, 160);
+  _stepTimeout(() => { const b = finishEl.querySelector(".finish-actions .btn"); if (b) b.focus(); }, 160);
 }
-function closeFinish() { finishEl.classList.remove("on"); finishEl.hidden = true; }
+function closeFinish() {
+  if (_releaseTrap) { _releaseTrap(); _releaseTrap = null; }
+  finishEl.classList.remove("on");
+  finishEl.hidden = true;
+}
 
 function makeDish(svg) {
   svg.appendChild(mk("circle", { cx: 500, cy: 248, r: 192, fill: C.surface1, stroke: C.soft, "stroke-width": 2.5 }));
@@ -468,20 +491,21 @@ function sceneTreatment() {
       };
       requestAnimationFrame(stepWave);
     }
+    const tok = _stepToken;
     cells.forEach((item, idx) => {
       if (!item.resist) {
-        setTimeout(() => {
+        _stepTimeout(() => {
           item.el.setAttribute("opacity", "0.08");
           item.el.setAttribute("fill", "rgb(143 210 122 / .25)");
         }, RED ? 0 : idx * 24);
       }
     });
-    setTimeout(() => {
+    _stepTimeout(() => {
       patchRow(0, "strong response!", "ok");
       patchRow(1, "3 of 36 left (8%)", "warn");
       patchRow(2, "appears clear", "ok");
       label.textContent = "Great response: 92% of cells cleared. Only 3 resistant cells remain below scan limits.";
-      finishStep();
+      finishStep(tok);
     }, RED ? 80 : 950);
   };
   primaryAction = runSweep;
@@ -592,7 +616,7 @@ function sceneStrategy() {
   };
 
   controls.hidden = false;
-  controls.innerHTML = `<div class="seg-group" role="tablist" aria-label="Choose next treatment strategy"></div>`;
+  controls.innerHTML = `<div class="seg-group" role="group" aria-label="Choose next treatment strategy"></div>`;
   const seg = controls.querySelector(".seg-group");
   const btns = {};
   Object.keys(plans).forEach(k => {
@@ -614,6 +638,7 @@ function sceneStrategy() {
     const p = plans[key];
     Object.keys(btns).forEach(k => {
       btns[k].className = "seg-btn" + (k === key ? " is-active " + plans[k].cls : "");
+      btns[k].setAttribute("aria-pressed", k === key ? "true" : "false");
     });
     g.innerHTML = "";
     for (let i = 0; i < p.alive; i++) {
@@ -640,6 +665,8 @@ function sceneStrategy() {
 
 function replay(el) { el.classList.remove("rise"); void el.offsetWidth; el.classList.add("rise"); }
 function go(i) {
+  _stepToken++;
+  _clearStepTimers();
   if (cleanup) { cleanup(); cleanup = null; }
   const n = SCENES.length;
   cur = Math.max(0, Math.min(n - 1, i));

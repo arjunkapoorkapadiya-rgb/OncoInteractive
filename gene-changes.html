@@ -110,7 +110,7 @@
     <p class="finish-lede">Most DNA typos do nothing at all. Only a rare change in a key switch
       — a driver mutation — leaves a cell's grow signal stuck on and lets it divide faster
       than its neighbors.</p>
-    <p class="finish-meta">&#10003; Progress saved · 4 of 4 steps explored</p>
+    <p class="finish-meta" id="finish-meta">&#10003; Progress saved locally</p>
     <div class="finish-actions">
       <a class="btn" href="why-cancer-comes-back.html">Next lab: Why cancer comes back
         <svg viewBox="0 0 12 12" fill="none" aria-hidden="true">
@@ -354,7 +354,23 @@ function renderLegend(items) {
   $("#legend").innerHTML = items.map(([c, t]) => `<span class="lg"><i style="background:${c}"></i>${t}</span>`).join("");
 }
 
-function finishStep() {
+let _stepToken = 0;
+let _stepTimers = [];
+let _releaseTrap = null;
+function _clearStepTimers() {
+  while (_stepTimers.length) clearTimeout(_stepTimers.pop());
+}
+function _stepTimeout(fn, ms) {
+  const tok = _stepToken;
+  const id = setTimeout(() => {
+    if (tok !== _stepToken) return;
+    fn();
+  }, ms);
+  _stepTimers.push(id);
+  return id;
+}
+function finishStep(expectedToken) {
+  if (typeof expectedToken === "number" && expectedToken !== _stepToken) return;
   primaryAction = null;
   actBtn.disabled = true;
   actLabel.textContent = SCENES[cur].done;
@@ -370,15 +386,22 @@ function finishStep() {
 function celebrate() {
   if (labDone) return;
   labDone = true;
-  if (window.OncoLab) window.OncoLab.markLabDone(LAB_ID, SCENES.length);
-  for (let i = 0; i < SCENES.length; i++) doneSteps.add(i);
+  const metaEl = $("#finish-meta");
+  if (metaEl) metaEl.textContent = `✓ Progress saved · ${doneSteps.size} of ${SCENES.length} steps explored`;
   syncStepState();
   finishEl.hidden = false;
   requestAnimationFrame(() => finishEl.classList.add("on"));
+  if (window.OncoLab && window.OncoLab.trapDialogFocus) {
+    _releaseTrap = window.OncoLab.trapDialogFocus(finishEl, actBtn);
+  }
   if (!RED && window.OncoLab) window.OncoLab.confettiBurst($("#confetti"), 3200);
-  setTimeout(() => { const b = finishEl.querySelector(".finish-actions .btn"); if (b) b.focus(); }, 160);
+  _stepTimeout(() => { const b = finishEl.querySelector(".finish-actions .btn"); if (b) b.focus(); }, 160);
 }
-function closeFinish() { finishEl.classList.remove("on"); finishEl.hidden = true; }
+function closeFinish() {
+  if (_releaseTrap) { _releaseTrap(); _releaseTrap = null; }
+  finishEl.classList.remove("on");
+  finishEl.hidden = true;
+}
 
 /* ── Scene 1: Codons ─────────────────────────────── */
 function sceneCodons() {
@@ -482,7 +505,7 @@ function sceneCodons() {
   });
 
   primaryAction = () => {
-    blocks.forEach((fn, idx) => setTimeout(fn, RED ? 0 : idx * 240));
+    blocks.forEach((fn, idx) => _stepTimeout(fn, RED ? 0 : idx * 240));
   };
   return svg;
 }
@@ -526,7 +549,7 @@ function sceneSwap() {
   };
 
   controls.hidden = false;
-  controls.innerHTML = `<div class="seg-group" role="tablist" aria-label="Compare mutation types"></div>`;
+  controls.innerHTML = `<div class="seg-group" role="group" aria-label="Compare mutation types"></div>`;
   const seg = controls.querySelector(".seg-group");
   const btns = {};
   Object.keys(modes).forEach(k => {
@@ -613,7 +636,7 @@ function sceneSwap() {
 function sceneSwitch() {
   let mutated = false;
   controls.hidden = false;
-  controls.innerHTML = `<div class="seg-group" role="tablist" aria-label="Receptor state">
+  controls.innerHTML = `<div class="seg-group" role="group" aria-label="Receptor state">
     <button type="button" class="seg-btn is-active good" id="swNormal">Normal receptor</button>
     <button type="button" class="seg-btn" id="swDriver">Driver mutation</button>
   </div>`;
@@ -814,6 +837,8 @@ function sceneGrowth() {
 function replay(el) { el.classList.remove("rise"); void el.offsetWidth; el.classList.add("rise"); }
 
 function go(i) {
+  _stepToken++;
+  _clearStepTimers();
   if (cleanup) { cleanup(); cleanup = null; }
   const n = SCENES.length;
   cur = Math.max(0, Math.min(n - 1, i));
